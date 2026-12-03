@@ -49,6 +49,13 @@ export function newMediaLayer(overlay, { atMs = 0, clipMs }) {
   return { id: newId(), kind: "media", asset: overlay.id, ...BASE, size: 0.3, ...timing(atMs, clipMs) };
 }
 
+/** A copy of `layer` to sit beside it: the same look and timing, a little down and to the right. */
+export function duplicateLayer(layer) {
+  const copy = { ...layer, id: newId(), x: clamp(layer.x + 0.05, 0, 1), y: clamp(layer.y + 0.05, 0, 1) };
+  if (layer.path) copy.path = layer.path.map((p) => ({ ...p }));
+  return copy;
+}
+
 /** The layer with `changes` applied, kept inside what the server accepts. */
 export function adjustLayer(layer, changes, clipMs) {
   const next = { ...layer, ...changes };

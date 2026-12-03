@@ -14,7 +14,9 @@ import { ExportBar } from "./ExportBar.jsx";
 import { FrameSaver } from "./FrameSaver.jsx";
 import { PlayerPanel } from "./PlayerPanel.jsx";
 import { LayersPanel } from "./LayersPanel.jsx";
-import { adjustLayer, layerLabel, layersForRequest, moveLayerTo } from "./layersModel.js";
+import { adjustLayer, duplicateLayer, layerLabel, layersForRequest, moveLayerTo } from "./layersModel.js";
+import { useEditHistory } from "./editHistory.js";
+import { ShortcutsHelp } from "./ShortcutsHelp.jsx";
 import { MusicPanel } from "./MusicPanel.jsx";
 import { adjustMusic, clipVolumeForRequest, musicForRequest } from "./musicModel.js";
 import { QUIET, audible, previewMaster, soundForExport, toggleMute, toggleSolo } from "./mixModel.js";
@@ -114,9 +116,9 @@ export function Editor({ item, onJob, onClose, onAddToSequence, sequenceEdit }) 
   const [stillWidth, setStillWidth] = useState(960);
   const [still, setStill] = useState(null); // { busy } | { error } | { filename, download_path, at }
 
-  // ---- the trim (In/Out, with undo and redo) ---------------------------------
+  // ---- the trim (In/Out) ------------------------------------------------------
   const [mediaDuration, setMediaDuration] = useState(null); // total runtime, once known
-  const { start, end, setStart, setEnd, history, trim, undo, redo } = useTrim({
+  const { start, end, setStart, setEnd, trim } = useTrim({
     initialStart: hasInitialTiming ? item.start_ms : 0,
     initialEnd: hasInitialTiming ? item.end_ms : 5000,
     mediaDuration,
@@ -132,6 +134,65 @@ export function Editor({ item, onJob, onClose, onAddToSequence, sequenceEdit }) 
   const [ready, setReady] = useState(false); // the starting window has been chosen
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [showHelp, setShowHelp] = useState(false); // the list of keyboard shortcuts
+
+  // ---- undo and redo of every edit ----------------------------------------------
+  // What the editor changes: the trim, the captions, the layers, the sound and the picture. (Not the
+  // playhead, the selection, or how the file is saved.) Edits made close together are one step.
+  const edits = {
+    start,
+    end,
+    audio,
+    creditSource,
+    captionMode,
+    top,
+    bottom,
+    subtitleOffsetMs,
+    editedCues,
+    look,
+    layers,
+    music,
+    clipVolume,
+    grade,
+    clipCurve,
+    mix,
+    clipPan,
+    master,
+    sound,
+    clipSpeed,
+    reframe,
+  };
+  const { undo, redo, canUndo, canRedo } = useEditHistory(
+    edits,
+    (s) => {
+      setStart(s.start);
+      setEnd(s.end);
+      setAudio(s.audio);
+      setCreditSource(s.creditSource);
+      setCaptionMode(s.captionMode);
+      setTop(s.top);
+      setBottom(s.bottom);
+      setSubtitleOffsetMs(s.subtitleOffsetMs);
+      setEditedCues(s.editedCues);
+      setLook(s.look);
+      setLayers(s.layers);
+      setMusic(s.music);
+      setClipVolume(s.clipVolume);
+      setGrade(s.grade);
+      setClipCurve(s.clipCurve);
+      setMix(s.mix);
+      setClipPan(s.clipPan);
+      setMaster(s.master);
+      setSound(s.sound);
+      setClipSpeed(s.clipSpeed);
+      setReframe(s.reframe);
+    },
+    ready
+  );
+  // A layer that undo took away can't stay selected.
+  useEffect(() => {
+    if (selectedLayer && !layers.some((l) => l.id === selectedLayer)) setSelectedLayer(null);
+  }, [layers, selectedLayer]);
 
   // ---- the working preview -------------------------------------------------
   // One picture-only render of the clip plus some footage either side. Moving
@@ -479,7 +540,8 @@ export function Editor({ item, onJob, onClose, onAddToSequence, sequenceEdit }) 
     v.play().catch(() => {});
   }
 
-  // Keyboard: I / O set the points to the playhead, , . step frames, space plays.
+  // Keyboard: I / O set the points to the playhead, , . step frames, space plays, Ctrl+Z undoes, Delete takes
+  // off the selected layer (the whole list is in ShortcutsHelp).
   const shortcuts = useRef(null);
   shortcuts.current = (e) => {
     const mod = e.ctrlKey || e.metaKey;
@@ -492,6 +554,15 @@ export function Editor({ item, onJob, onClose, onAddToSequence, sequenceEdit }) 
       } else if (k === "y") {
         e.preventDefault();
         redo();
+      } else if (k === "d" && selectedLayer && !sequenceEdit) {
+        // Duplicate the selected layer (and keep the browser from bookmarking the page)
+        e.preventDefault();
+        const from = layers.find((l) => l.id === selectedLayer);
+        if (from) {
+          const copy = duplicateLayer(from);
+          setLayers((ls) => [...ls, copy]);
+          setSelectedLayer(copy.id);
+        }
       }
       return;
     }
@@ -499,6 +570,20 @@ export function Editor({ item, onJob, onClose, onAddToSequence, sequenceEdit }) 
     if (e.key === " " && e.target.tagName === "BUTTON") return; // a focused button's own press
     const here = mediaTimeNow() ?? playhead;
     switch (e.key.toLowerCase()) {
+      case "delete":
+      case "backspace":
+        // A focused volume point deletes itself first; this is for the selected layer
+        if (!selectedLayer || e.defaultPrevented) return;
+        setLayers((ls) => ls.filter((l) => l.id !== selectedLayer));
+        break;
+      case "escape":
+        if (showHelp) setShowHelp(false);
+        else if (selectedLayer) setSelectedLayer(null);
+        else return;
+        break;
+      case "?":
+        setShowHelp((v) => !v);
+        break;
       case "i":
         trim(here, lockLength ? here + clipLength : end, true, "start");
         break;
@@ -826,8 +911,8 @@ export function Editor({ item, onJob, onClose, onAddToSequence, sequenceEdit }) 
             type="button"
             className="secondary"
             onClick={undo}
-            disabled={history.past.length === 0}
-            title="Undo the last trim (Ctrl+Z)"
+            disabled={!canUndo}
+            title="Undo the last change (Ctrl+Z)"
           >
             ↶ Undo
           </button>
@@ -835,16 +920,27 @@ export function Editor({ item, onJob, onClose, onAddToSequence, sequenceEdit }) 
             type="button"
             className="secondary"
             onClick={redo}
-            disabled={history.future.length === 0}
+            disabled={!canRedo}
             title="Redo (Ctrl+Shift+Z)"
           >
             ↷ Redo
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            aria-pressed={showHelp}
+            onClick={() => setShowHelp((v) => !v)}
+            title="Keyboard shortcuts (?)"
+          >
+            ⌨ Keys
           </button>
           <button type="button" className="editor-close" title="Close" onClick={onClose}>
             ✕
           </button>
         </div>
       </div>
+
+      {showHelp && <ShortcutsHelp onClose={() => setShowHelp(false)} />}
 
       {sequenceEdit && (
         <p className="notice" role="status">
