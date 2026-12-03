@@ -165,6 +165,10 @@ and WebM only; GIF and WebP can't carry audio). Finished files also land in your
   clip, subtitle lines as bars where they are said), one lane for each **layer**, the **Clip sound** and the
   **Music**. Click a layer's bar to select it and jump to the Layers box. A lane with nothing in it says so and
   offers the next step: **Include clip sound**, **Add a song**, **Add a layer**. The sound lanes are the Mix below.
+  Layer bars are editable in place: drag a bar to move the layer in time, drag either edge to make it start
+  or stop sooner or later. Edges snap to the ends of the clip, the playhead and the edges of other layers
+  (a dashed line shows what they caught). With a bar focused, the left and right arrow keys nudge it by a tenth
+  of a second (hold Shift for a whole second) and Alt with the arrows moves its end.
 - **Mix: volume over time.** With a song picked, or **Include audio** ticked, the **Mix** strip under the
   timeline lays the picture (a filmstrip), the clip's own sound and the song side by side, as wide as the clip
   is long, with the playhead across all of them. Each sound lane draws its waveform as it will come out. **Click

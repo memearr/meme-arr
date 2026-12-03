@@ -92,4 +92,22 @@ describe("the Tracks strip in the editor", () => {
     fireEvent.click(bar);
     expect(bar.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("moves a layer when its bar is dragged, and selects it without scrolling", () => {
+    open();
+    fireEvent.click(screen.getAllByText(/^\+ /).find((b) => b.closest("#layers-box")));
+    const tracks = screen.getByLabelText("Tracks");
+    const bar = tracks.querySelector(".mix-bar");
+    const lane = bar.closest(".mix-bars-lane");
+    lane.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 30, right: 1000, bottom: 30, x: 0, y: 0 });
+    const scrolls = window.HTMLElement.prototype.scrollIntoView.mock.calls.length;
+    expect(bar.style.left).toBe("0%");
+    // the clip is 3000 ms long: 100 px is 300 ms, a tenth of the lane
+    fireEvent.pointerDown(bar, { clientX: 100, button: 0, buttons: 1 });
+    fireEvent.pointerMove(bar, { clientX: 200, buttons: 1 });
+    fireEvent.pointerUp(bar);
+    expect(tracks.querySelector(".mix-bar").style.left).toBe("10%");
+    expect(tracks.querySelector(".mix-bar").getAttribute("aria-pressed")).toBe("true");
+    expect(window.HTMLElement.prototype.scrollIntoView.mock.calls.length).toBe(scrolls);
+  });
 });

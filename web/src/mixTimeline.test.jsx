@@ -205,4 +205,141 @@ describe("the tracks", () => {
     expect(onSelectLayer).toHaveBeenCalledWith("a");
     expect(screen.getByText("Star").closest("button").getAttribute("aria-pressed")).toBe("true");
   });
+
+  describe("editing the layer bars", () => {
+    const layers = () => [
+      { id: "a", label: "Arrow", start_ms: 0, end_ms: 1000, selected: false },
+      { id: "b", label: "Star", start_ms: 2000, end_ms: 3000, selected: false },
+    ];
+    // The clip is 4000 ms across a 1000 px lane: 4 ms a pixel.
+    function setup(extra = {}) {
+      const onChangeLayer = vi.fn();
+      const onPickLayer = vi.fn();
+      const onSelectLayer = vi.fn();
+      const view = render(
+        <MixTimeline
+          {...base}
+          audio={false}
+          clipCurve={[]}
+          onClipCurve={() => {}}
+          music={null}
+          layers={layers()}
+          onSelectLayer={onSelectLayer}
+          onPickLayer={onPickLayer}
+          onChangeLayer={onChangeLayer}
+          {...extra}
+        />
+      );
+      const laneOf = (name) => {
+        const lane = screen.getByLabelText(`Layer ${name}`);
+        lane.getBoundingClientRect = () => rect;
+        return lane;
+      };
+      return { ...view, onChangeLayer, onPickLayer, onSelectLayer, laneOf };
+    }
+    const barOf = (name) => screen.getByText(name).closest("button");
+
+    it("moves a layer by dragging its bar", () => {
+      const { onChangeLayer, onPickLayer, laneOf } = setup();
+      laneOf("Arrow");
+      const bar = barOf("Arrow");
+      fireEvent.pointerDown(bar, { clientX: 100, button: 0, buttons: 1 });
+      expect(onPickLayer).toHaveBeenCalledWith("a");
+      fireEvent.pointerMove(bar, { clientX: 150, buttons: 1 });
+      expect(onChangeLayer).toHaveBeenLastCalledWith("a", { start_ms: 200, end_ms: 1200 });
+      fireEvent.pointerUp(bar);
+      fireEvent.pointerMove(bar, { clientX: 300, buttons: 1 });
+      expect(onChangeLayer).toHaveBeenCalledTimes(1);
+    });
+
+    it("resizes from either edge", () => {
+      const { onChangeLayer, laneOf } = setup();
+      laneOf("Star");
+      const bar = barOf("Star");
+      const grip = (edge) => bar.querySelector(`[data-edge="${edge}"]`);
+      fireEvent.pointerDown(grip("end"), { clientX: 700, button: 0, buttons: 1 });
+      fireEvent.pointerMove(bar, { clientX: 750, buttons: 1 });
+      expect(onChangeLayer).toHaveBeenLastCalledWith("b", { start_ms: 2000, end_ms: 3200 });
+      fireEvent.pointerUp(bar);
+      fireEvent.pointerDown(grip("start"), { clientX: 500, button: 0, buttons: 1 });
+      fireEvent.pointerMove(bar, { clientX: 550, buttons: 1 });
+      expect(onChangeLayer).toHaveBeenLastCalledWith("b", { start_ms: 2200, end_ms: 3000 });
+    });
+
+    it("snaps to the playhead and shows a guide while it does", () => {
+      const { onChangeLayer, laneOf, container } = setup();
+      laneOf("Star");
+      const bar = barOf("Star");
+      // the start edge 247 px to the left is 1012 ms: 12 ms from the playhead at 1000 ms
+      fireEvent.pointerDown(bar.querySelector('[data-edge="start"]'), { clientX: 500, button: 0, buttons: 1 });
+      fireEvent.pointerMove(bar, { clientX: 253, buttons: 1 });
+      expect(onChangeLayer).toHaveBeenLastCalledWith("b", { start_ms: 1000, end_ms: 3000 });
+      expect(container.querySelector(".mix-snap")).toBeTruthy();
+      fireEvent.pointerUp(bar);
+      expect(container.querySelector(".mix-snap")).toBeNull();
+    });
+
+    it("snaps to the edge of another layer", () => {
+      const { onChangeLayer, laneOf } = setup();
+      laneOf("Arrow");
+      const bar = barOf("Arrow");
+      // Arrow's end is 1000; pulling it to 1990 ms lands within a few ms of Star's start at 2000
+      fireEvent.pointerDown(bar.querySelector('[data-edge="end"]'), { clientX: 250, button: 0, buttons: 1 });
+      fireEvent.pointerMove(bar, { clientX: 497, buttons: 1 });
+      expect(onChangeLayer).toHaveBeenLastCalledWith("a", { start_ms: 0, end_ms: 2000 });
+    });
+
+    it("selects on a click but not at the end of a drag", () => {
+      const { onSelectLayer, laneOf } = setup();
+      laneOf("Arrow");
+      const bar = barOf("Arrow");
+      fireEvent.pointerDown(bar, { clientX: 100, button: 0, buttons: 1 });
+      fireEvent.pointerMove(bar, { clientX: 140, buttons: 1 });
+      fireEvent.pointerUp(bar);
+      fireEvent.click(bar);
+      expect(onSelectLayer).not.toHaveBeenCalled();
+      fireEvent.pointerDown(bar, { clientX: 100, button: 0, buttons: 1 });
+      fireEvent.pointerUp(bar);
+      fireEvent.click(bar);
+      expect(onSelectLayer).toHaveBeenCalledWith("a");
+    });
+
+    it("ignores other mouse buttons and a lane with no width", () => {
+      const { onChangeLayer, onPickLayer, laneOf } = setup();
+      const lane = laneOf("Arrow");
+      const bar = barOf("Arrow");
+      fireEvent.pointerDown(bar, { clientX: 100, button: 2, buttons: 2 });
+      fireEvent.pointerMove(bar, { clientX: 150, buttons: 2 });
+      lane.getBoundingClientRect = () => ({ ...rect, width: 0 });
+      fireEvent.pointerDown(bar, { clientX: 100, button: 0, buttons: 1 });
+      fireEvent.pointerMove(bar, { clientX: 150, buttons: 1 });
+      expect(onPickLayer).not.toHaveBeenCalled();
+      expect(onChangeLayer).not.toHaveBeenCalled();
+    });
+
+    it("nudges a focused bar with the arrow keys, a second with Shift, and trims the end with Alt", () => {
+      const { onChangeLayer } = setup();
+      const bar = barOf("Arrow");
+      fireEvent.keyDown(bar, { key: "ArrowRight" });
+      expect(onChangeLayer).toHaveBeenLastCalledWith("a", { start_ms: 100, end_ms: 1100 });
+      fireEvent.keyDown(bar, { key: "ArrowRight", shiftKey: true });
+      expect(onChangeLayer).toHaveBeenLastCalledWith("a", { start_ms: 1000, end_ms: 2000 });
+      fireEvent.keyDown(bar, { key: "ArrowLeft" });
+      expect(onChangeLayer).toHaveBeenLastCalledWith("a", { start_ms: 0, end_ms: 1000 });
+      fireEvent.keyDown(bar, { key: "ArrowRight", altKey: true });
+      expect(onChangeLayer).toHaveBeenLastCalledWith("a", { start_ms: 0, end_ms: 1100 });
+      onChangeLayer.mockClear();
+      fireEvent.keyDown(bar, { key: "Enter" });
+      expect(onChangeLayer).not.toHaveBeenCalled();
+    });
+
+    it("leaves the bars fixed when nothing can change them", () => {
+      const { container } = setup({ onChangeLayer: undefined, onPickLayer: undefined });
+      expect(container.querySelector(".mix-grip")).toBeNull();
+      const bar = barOf("Arrow");
+      fireEvent.pointerDown(bar, { clientX: 100, button: 0, buttons: 1 });
+      fireEvent.keyDown(bar, { key: "ArrowRight" });
+      expect(bar.className).not.toContain("editable");
+    });
+  });
 });

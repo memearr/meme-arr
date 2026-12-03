@@ -63,6 +63,54 @@ export function adjustLayer(layer, changes, clipMs) {
   return next;
 }
 
+const MIN_BAR_MS = 100;
+
+/** `v` pulled onto the nearest of `snaps` that is within `within` ms, or left alone: `{v, hit}` (`hit` is the snap, or null). */
+function snapTo(v, snaps, within) {
+  let best = { v, hit: null };
+  let gap = within;
+  for (const s of snaps) {
+    const d = Math.abs(s - v);
+    if (d <= gap) {
+      gap = d;
+      best = { v: s, hit: s };
+    }
+  }
+  return best;
+}
+
+/**
+ * A bar on a lane dragged by `deltaMs` from where it was (`orig`: `{start_ms, end_ms}`), in clip time.
+ * `edge` is "move" (the whole bar), "start" or "end" (one edge). Edges pull onto `snaps` (clip ends, the
+ * playhead, other bars' edges) when within `within` ms. Returns `{start_ms, end_ms, guide}`; `guide` is the
+ * time it snapped to, if it did, so the lane can draw a line there.
+ */
+export function dragBar(edge, orig, deltaMs, clipMs, { snaps = [], within = 0 } = {}) {
+  const { start_ms: s0, end_ms: e0 } = orig;
+  if (edge === "start") {
+    const t = snapTo(s0 + deltaMs, snaps, within);
+    const start_ms = Math.round(clamp(t.v, 0, e0 - MIN_BAR_MS));
+    return { start_ms, end_ms: e0, guide: start_ms === t.v ? t.hit : null };
+  }
+  if (edge === "end") {
+    const t = snapTo(e0 + deltaMs, snaps, within);
+    const end_ms = Math.round(clamp(t.v, s0 + MIN_BAR_MS, Math.max(clipMs, s0 + MIN_BAR_MS)));
+    return { start_ms: s0, end_ms, guide: end_ms === t.v ? t.hit : null };
+  }
+  // The whole bar keeps its length; whichever edge lands closer to a snap wins.
+  const len = e0 - s0;
+  const room = Math.max(0, clipMs - len);
+  const wanted = s0 + deltaMs;
+  const a = snapTo(wanted, snaps, within);
+  const b = snapTo(wanted + len, snaps, within);
+  const useEnd = b.hit != null && (a.hit == null || Math.abs(b.v - (wanted + len)) < Math.abs(a.v - wanted));
+  const picked = useEnd ? b.v - len : a.v;
+  const start_ms = Math.round(clamp(picked, 0, room));
+  const hit = useEnd ? b.hit : a.hit;
+  const landed = hit != null && start_ms === Math.round(useEnd ? hit - len : hit);
+  return { start_ms, end_ms: start_ms + len, guide: landed ? hit : null };
+}
+
 /** What goes into an export request: only layers that start inside the clip, with ends kept to it. */
 export function layersForRequest(layers, clipMs) {
   return (layers || [])

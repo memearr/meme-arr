@@ -1147,6 +1147,39 @@
   text-overflow: ellipsis;
   cursor: pointer;
 }
+.mix-bar.editable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.mix-bar.editable:active {
+  cursor: grabbing;
+}
+.mix-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+.mix-grip.start {
+  left: -1px;
+  border-left: 3px solid var(--accent, #7c5cff);
+  border-radius: 4px 0 0 4px;
+}
+.mix-grip.end {
+  right: -1px;
+  border-right: 3px solid var(--accent, #7c5cff);
+  border-radius: 0 4px 4px 0;
+}
+.mix-snap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed var(--accent, #7c5cff);
+  pointer-events: none;
+}
 .mix-bar.plain {
   cursor: default;
   opacity: 0.85;
