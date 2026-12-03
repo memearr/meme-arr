@@ -3,6 +3,7 @@ import {
   adjustLayer,
   canvasBox,
   dragBar,
+  duplicateLayer,
   isVideoAsset,
   layerActive,
   layerLabel,
@@ -199,5 +200,32 @@ describe("dragging a bar on a lane", () => {
 
   it("does not report a snap it could not land on", () => {
     expect(dragBar("start", bar, 940, CLIP, { snaps: [1950], within: 100 })).toMatchObject({ start_ms: 1900, guide: null });
+  });
+});
+
+describe("duplicating a layer", () => {
+  const base = newShapeLayer("star", { atMs: 1000, clipMs: CLIP });
+
+  it("copies the look and timing under a new id, a little down and to the right", () => {
+    const copy = duplicateLayer(base);
+    expect(copy.id).not.toBe(base.id);
+    expect(copy).toMatchObject({ kind: "shape", shape: "star", start_ms: 1000, end_ms: 3000, size: base.size });
+    expect(copy.x).toBeCloseTo(0.55);
+    expect(copy.y).toBeCloseTo(0.55);
+  });
+
+  it("stays on the canvas", () => {
+    const copy = duplicateLayer({ ...base, x: 0.99, y: 1 });
+    expect(copy.x).toBe(1);
+    expect(copy.y).toBe(1);
+  });
+
+  it("gives the copy a route of its own", () => {
+    const path = [{ t_ms: 0, x: 0.1, y: 0.1 }];
+    const copy = duplicateLayer({ ...base, path });
+    expect(copy.path).toEqual(path);
+    copy.path[0].x = 0.9;
+    expect(path[0].x).toBe(0.1);
+    expect("path" in duplicateLayer(base)).toBe(false);
   });
 });

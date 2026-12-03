@@ -114,7 +114,13 @@ and WebM only; GIF and WebP can't carry audio). Finished files also land in your
   in the source video, at its own frame rate. The **Cut check** shows the last frame
   cut and the first frame kept at each end.
 - **Keys.** `I` and `O` set In and Out to the playhead, `,` and `.` step a frame (hold
-  Shift for ten), Space plays, and Ctrl+Z / Ctrl+Shift+Z undo and redo a trim.
+  Shift for ten), Space plays, and Ctrl+Z / Ctrl+Shift+Z undo and redo. Undo covers every
+  change in the editor, not only the trim: layers (adding, removing, moving, resizing), the
+  captions, the music, the mix and the picture settings. Changes made close together, such as
+  one drag, one slider move or a burst of typing, are a single step. With a layer selected,
+  Delete removes it, Ctrl+D duplicates it and Esc lets go of it. Press `?`, or the **Keys**
+  button at the top, for the whole list. (Inside a text box, Ctrl+Z undoes the typing there
+  first; use the **Undo** button for the editor's own history.)
 - **Frames and output fps.** Frame numbers refer to the source video. The export's
   **FPS** slider re-samples the clip, so to keep every frame you picked, use
   **match source** next to it (frame rates above 30 are capped at 30).

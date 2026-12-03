@@ -1204,3 +1204,43 @@
 .mix-empty .link {
   padding: 0;
 }
+
+/* The keyboard shortcuts list under the editor's title */
+.shortcuts-help {
+  margin: 8px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border, #444);
+  border-radius: 6px;
+  font-size: 0.9em;
+}
+.shortcuts-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.shortcuts-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 6px 24px;
+}
+.shortcuts-groups h4 {
+  margin: 6px 0 4px;
+  font-size: 0.95em;
+}
+.shortcuts-groups dl {
+  margin: 0;
+}
+.shortcut {
+  display: flex;
+  gap: 10px;
+  padding: 2px 0;
+}
+.shortcut dt {
+  flex: 0 0 8.5em;
+  white-space: nowrap;
+}
+.shortcut dd {
+  margin: 0;
+  color: var(--muted, #888);
+}
