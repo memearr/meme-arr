@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   adjustLayer,
   canvasBox,
+  dragBar,
   isVideoAsset,
   layerActive,
   layerLabel,
@@ -157,5 +158,46 @@ describe("the sequence canvas inside a video element", () => {
   it("is nothing for an element with no size yet", () => {
     expect(canvasBox(0, 100)).toBeNull();
     expect(canvasBox(100, 0)).toBeNull();
+  });
+});
+
+describe("dragging a bar on a lane", () => {
+  const bar = { start_ms: 1000, end_ms: 2000 };
+
+  it("moves the whole bar and keeps its length", () => {
+    expect(dragBar("move", bar, 500, CLIP)).toEqual({ start_ms: 1500, end_ms: 2500, guide: null });
+  });
+
+  it("stops at the ends of the clip", () => {
+    expect(dragBar("move", bar, -9999, CLIP)).toMatchObject({ start_ms: 0, end_ms: 1000 });
+    expect(dragBar("move", bar, 9999, CLIP)).toMatchObject({ start_ms: 4000, end_ms: 5000 });
+  });
+
+  it("pulls the start onto a snap point that is close enough, and says where", () => {
+    expect(dragBar("move", bar, 480, CLIP, { snaps: [1500], within: 50 })).toEqual({ start_ms: 1500, end_ms: 2500, guide: 1500 });
+    expect(dragBar("move", bar, 400, CLIP, { snaps: [1500], within: 50 }).guide).toBeNull();
+  });
+
+  it("pulls the end onto a snap point too, and the closer edge wins", () => {
+    expect(dragBar("move", bar, 970, CLIP, { snaps: [3000], within: 50 })).toEqual({ start_ms: 2000, end_ms: 3000, guide: 3000 });
+    expect(dragBar("move", bar, 490, CLIP, { snaps: [1500, 2490], within: 50 })).toEqual({ start_ms: 1490, end_ms: 2490, guide: 2490 });
+  });
+
+  it("drags the start edge, never past the end and never before the clip", () => {
+    expect(dragBar("start", bar, -300, CLIP)).toEqual({ start_ms: 700, end_ms: 2000, guide: null });
+    expect(dragBar("start", bar, 5000, CLIP).start_ms).toBe(1900);
+    expect(dragBar("start", bar, -1500, CLIP, { snaps: [0], within: 50 })).toMatchObject({ start_ms: 0, guide: null });
+    expect(dragBar("start", bar, -980, CLIP, { snaps: [0], within: 50 })).toMatchObject({ start_ms: 0, guide: 0 });
+  });
+
+  it("drags the end edge, never before the start and never past the clip", () => {
+    expect(dragBar("end", bar, 700, CLIP)).toEqual({ start_ms: 1000, end_ms: 2700, guide: null });
+    expect(dragBar("end", bar, -5000, CLIP).end_ms).toBe(1100);
+    expect(dragBar("end", bar, 9000, CLIP).end_ms).toBe(5000);
+    expect(dragBar("end", bar, 2980, CLIP, { snaps: [5000], within: 50 })).toMatchObject({ end_ms: 5000, guide: 5000 });
+  });
+
+  it("does not report a snap it could not land on", () => {
+    expect(dragBar("start", bar, 940, CLIP, { snaps: [1950], within: 100 })).toMatchObject({ start_ms: 1900, guide: null });
   });
 });

@@ -14,7 +14,7 @@ import { ExportBar } from "./ExportBar.jsx";
 import { FrameSaver } from "./FrameSaver.jsx";
 import { PlayerPanel } from "./PlayerPanel.jsx";
 import { LayersPanel } from "./LayersPanel.jsx";
-import { layerLabel, layersForRequest, moveLayerTo } from "./layersModel.js";
+import { adjustLayer, layerLabel, layersForRequest, moveLayerTo } from "./layersModel.js";
 import { MusicPanel } from "./MusicPanel.jsx";
 import { adjustMusic, clipVolumeForRequest, musicForRequest } from "./musicModel.js";
 import { QUIET, audible, previewMaster, soundForExport, toggleMute, toggleSolo } from "./mixModel.js";
@@ -964,6 +964,12 @@ export function Editor({ item, onJob, onClose, onAddToSequence, sequenceEdit }) 
                 setSelectedLayer(id);
                 scrollToBox("layers-box");
               }}
+              onPickLayer={sequenceEdit ? undefined : setSelectedLayer}
+              onChangeLayer={
+                sequenceEdit
+                  ? undefined
+                  : (id, changes) => setLayers((ls) => ls.map((l) => (l.id === id ? adjustLayer(l, changes, clipLength) : l)))
+              }
               onAddLayer={() => scrollToBox("layers-box")}
               onAudio={sequenceEdit ? undefined : () => toggleAudio(true)}
               onAddSong={sequenceEdit ? undefined : () => scrollToBox("music-box")}

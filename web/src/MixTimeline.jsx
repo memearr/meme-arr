@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.js";
 import { gainAt, gainText, linePath, addPoint, movePoint, removePoint, MIN_GAP_MS } from "./volumeCurve.js";
-import { secondsText } from "./layersModel.js";
+import { dragBar, secondsText } from "./layersModel.js";
 import { LevelMeter } from "./LevelMeter.jsx";
 import { LoudnessReadout } from "./LoudnessReadout.jsx";
 import { MAX_VOLUME } from "./musicModel.js";
@@ -153,32 +153,105 @@ function MasterRow({ master }) {
   );
 }
 
-/** A lane's bars over the clip: each is `{id, start_ms, end_ms, text, selected}` in clip time. */
-function BarsLane({ label, what, bars, clipMs, relMs, onSelect, empty, action, children }) {
+const SNAP_PX = 6; // how close (on screen) a dragged edge has to come to a snap point
+const NUDGE_MS = 100;
+const BIG_NUDGE_MS = 1000;
+
+/**
+ * A lane's bars over the clip: each is `{id, start_ms, end_ms, text, selected}` in clip time.
+ * Given `onChange(id, {start_ms, end_ms})` the bars can be edited: drag one to move it, drag its edges to
+ * resize it (both snap to `snaps(id)`: the clip's ends, the playhead and other bars' edges), or focus it and
+ * press the arrow keys to nudge it (Shift for a second) and Alt+arrows to trim its end.
+ * `onPick(id)` selects a bar when a drag starts; `onSelect(id)` is a plain click.
+ */
+function BarsLane({ label, what, bars, clipMs, relMs, onSelect, onPick, onChange, snaps, empty, action, children }) {
+  const lane = useRef(null);
+  const drag = useRef(null);
+  const justDragged = useRef(false);
+  const [guide, setGuide] = useState(null);
   const pct = clipMs > 0 ? Math.min(100, (relMs / clipMs) * 100) : 0;
   const at = (ms) => Math.min(100, Math.max(0, (ms / clipMs) * 100));
+  const down = (e, b) => {
+    if (!onChange || (e.button !== undefined && e.button !== 0)) return;
+    const r = lane.current?.getBoundingClientRect();
+    if (!r || !(r.width > 0)) return;
+    justDragged.current = false;
+    drag.current = {
+      id: b.id,
+      edge: e.target?.dataset?.edge ?? "move",
+      x0: e.clientX,
+      width: r.width,
+      orig: { start_ms: b.start_ms, end_ms: b.end_ms },
+    };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    onPick?.(b.id);
+  };
+  const move = (e) => {
+    const d = drag.current;
+    if (!d || !(e.buttons & 1)) return;
+    if (Math.abs(e.clientX - d.x0) > 3) justDragged.current = true;
+    const per = clipMs / d.width;
+    const out = dragBar(d.edge, d.orig, (e.clientX - d.x0) * per, clipMs, {
+      snaps: snaps ? snaps(d.id) : [],
+      within: SNAP_PX * per,
+    });
+    setGuide(out.guide);
+    onChange(d.id, { start_ms: out.start_ms, end_ms: out.end_ms });
+  };
+  const up = () => {
+    drag.current = null;
+    setGuide(null);
+  };
+  const key = (e, b) => {
+    if (!onChange || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? BIG_NUDGE_MS : NUDGE_MS);
+    const out = dragBar(e.altKey ? "end" : "move", b, step, clipMs);
+    onChange(b.id, { start_ms: out.start_ms, end_ms: out.end_ms });
+    e.preventDefault();
+  };
+  const click = (b) => {
+    if (justDragged.current) {
+      justDragged.current = false;
+      return;
+    }
+    onSelect?.(b.id);
+  };
+  const editable = !!onChange;
   return (
     <div className="mix-row">
       <div className="mix-label">
         <b>{label}</b>
         {children}
       </div>
-      <div className="mix-lane mix-bars-lane" role="group" aria-label={what}>
+      <div
+        ref={lane}
+        className="mix-lane mix-bars-lane"
+        role="group"
+        aria-label={what}
+        onPointerMove={editable ? move : undefined}
+        onPointerUp={editable ? up : undefined}
+        onPointerCancel={editable ? up : undefined}
+      >
         {bars.map((b) => (
           <button
             key={b.id}
             type="button"
-            className={"mix-bar" + (b.selected ? " selected" : "") + (onSelect ? "" : " plain")}
+            className={"mix-bar" + (b.selected ? " selected" : "") + (onSelect ? "" : " plain") + (editable ? " editable" : "")}
             style={{ left: `${at(b.start_ms)}%`, width: `${Math.max(0.8, at(b.end_ms) - at(b.start_ms))}%` }}
             title={`${b.text}
-${secondsText(b.start_ms)} – ${secondsText(b.end_ms)} s`}
+${secondsText(b.start_ms)} – ${secondsText(b.end_ms)} s${editable ? "\nDrag to move, drag an edge to resize; arrow keys nudge (Shift: 1 s), Alt+arrows trim the end." : ""}`}
             aria-pressed={onSelect ? !!b.selected : undefined}
             disabled={!onSelect}
-            onClick={() => onSelect?.(b.id)}
+            onClick={() => click(b)}
+            onPointerDown={editable ? (e) => down(e, b) : undefined}
+            onKeyDown={editable ? (e) => key(e, b) : undefined}
           >
+            {editable && <i className="mix-grip start" data-edge="start" aria-hidden="true" />}
             <span>{b.text}</span>
+            {editable && <i className="mix-grip end" data-edge="end" aria-hidden="true" />}
           </button>
         ))}
+        {guide != null && <div className="mix-snap" style={{ left: `${at(guide)}%` }} />}
         {bars.length === 0 && (
           <div className="mix-empty">
             <span>{empty}</span>
@@ -341,6 +414,8 @@ export function MixTimeline({
   captions, // {cues: [{start_ms, end_ms, text}] in clip time, lines: ["top text", ...]}: the Captions lane
   layers, // [{id, label, start_ms, end_ms, selected}] in clip time: one lane each
   onSelectLayer,
+  onPickLayer, // a layer's bar was grabbed: select it without jumping to its panel
+  onChangeLayer, // (id, {start_ms, end_ms}): a layer's bar was dragged or nudged; without it the bars are fixed
   onAddLayer,
   onAudio, // turn the clip's own sound on: the Clip sound lane's empty state
   onAddSong, // the Music lane's empty state
@@ -369,6 +444,13 @@ export function MixTimeline({
   const songPart = useMemo(() => (music ? songBars(song, music.start_ms, musicLen) : []), [song, music?.start_ms, musicLen, music]);
 
   if (!(clipMs > 0)) return null;
+  // Where a dragged layer edge pulls onto: the clip's ends, the playhead and the other layers' edges.
+  const layerSnaps = (id) => [
+    0,
+    clipMs,
+    relMs,
+    ...(layers || []).filter((l) => l.id !== id).flatMap((l) => [l.start_ms, l.end_ms ?? clipMs]),
+  ];
   const stripUrl = clipMs <= MAX_STRIP_MS ? api.filmstripUrl(ratingKey, start, end, STRIP_FRAMES, 44) : null;
   const pct = Math.min(100, (relMs / clipMs) * 100);
   const seek = (e) => {
@@ -381,8 +463,9 @@ export function MixTimeline({
       <div className="mix-head">
         <b>Tracks</b>
         <span className="muted">
-          Everything on the clip, along its length. Click a sound lane to add a point to its volume line, drag to move
-          it, double-click a point to remove it.
+          Everything on the clip, along its length. Drag a layer to move it, or its edges to resize it (they snap to the
+          playhead and other edges). Click a sound lane to add a point to its volume line, drag to move it,
+          double-click a point to remove it.
         </span>
       </div>
       <div className="mix-row">
@@ -431,6 +514,9 @@ export function MixTimeline({
               clipMs={clipMs}
               relMs={relMs}
               onSelect={onSelectLayer}
+              onPick={onPickLayer}
+              onChange={onChangeLayer}
+              snaps={layerSnaps}
               bars={[{ id: l.id, start_ms: l.start_ms, end_ms: l.end_ms ?? clipMs, text: l.label, selected: l.selected }]}
             />
           ))
